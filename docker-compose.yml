@@ -1,0 +1,33 @@
+services:
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    # Persistance facultative :
+    # command: redis-server --appendonly yes
+    # volumes:
+    #   - redis-data:/data
+
+  api:
+    build: .
+    env_file: .env
+    environment:
+      # Active le hub temps réel multi-process (pub/sub Redis)
+      REDIS_URL: redis://redis:6379/0
+      HOST: 0.0.0.0
+      PORT: "8000"
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./data:/app/data
+      - ./logs:/app/logs
+    depends_on:
+      - redis
+    restart: unless-stopped
+    # healthcheck défini dans le Dockerfile (/api/sante)
+
+# Multi-process : docker compose up --scale api=3
+# (avec plusieurs réplicas, placez un reverse proxy devant le port 8000,
+#  ex. nginx/traefik, car un seul conteneur peut publier le port 8000)
+
+# volumes:
+#   redis-data:

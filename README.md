@@ -47,7 +47,16 @@ Avec Docker (fonctionne partout où Docker tourne) :
 
 ```bash
 docker build -t transport-scolaire .
-docker run -p 8000:8000 -v $(pwd)/data:/app/data transport-scolaire
+docker run -p 8000:8000 -v "$(pwd)/data:/app/data" transport-scolaire
+```
+
+Ou avec Docker Compose (API + Redis pour le temps réel multi-process) :
+
+```bash
+cp .env.example .env   # puis éditer .env
+docker compose up --build
+# Plusieurs processus derrière le même bus d'événements :
+docker compose up --build --scale api=3   # + reverse proxy (nginx/traefik) devant le port 8000
 ```
 
 ## Configuration (variables d'environnement, fichier `.env`)
@@ -63,6 +72,9 @@ docker run -p 8000:8000 -v $(pwd)/data:/app/data transport-scolaire
 | `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_FROM` | Envoi réel de SMS via Twilio | — |
 | `SMS_WEBHOOK_URL` | Webhook générique recevant `{"to": ..., "message": ...}` en POST JSON | — |
 | `LOG_NOTIFICATIONS` | Fichier où sont journalisées les alertes en mode `log` | `./logs/notifications.log` |
+| `REDIS_URL` | Pub/sub Redis pour le temps réel multi-process (vide = mémoire) | vide |
+| `OAUTH_GOOGLE_CLIENT_ID` / `OAUTH_GOOGLE_CLIENT_SECRET` / `OAUTH_GOOGLE_REDIRECT_URI` | Identifiants OAuth Google | vide (désactivé) |
+| `OAUTH_ALLOWED_DOMAINS` | Domaines email autorisés en OAuth (séparés par `,`) | tous |
 
 **Mode par défaut (sans SMTP ni SMS configurés)** : chaque alerte est écrite dans `logs/notifications.log`
 et marquée `envoyee` — pratique pour le développement et les tests. En production, renseignez `SMTP_*`
@@ -144,8 +156,29 @@ const source = new EventSource("/api/temps-reel/trajets", { headers: ... });
 source.addEventListener("position", (e) => console.log("Bus :", JSON.parse(e.data)));
 ```
 
-> Le hub est en mémoire (processus unique). Pour plusieurs processus, brancher les événements sur un
-> broker (Redis, RabbitMQ) — l'interface `HubTempsReel.publier()` reste la même.
+> Par défaut le hub est en mémoire (processus unique). Pour du **multi-process**, définissez
+> `REDIS_URL=redis://<hote>:6379/0` : chaque processus publie sur le canal Redis `transport:evenements`
+> et redistribue localement aux clients SSE connectés chez lui (voir `app/services/tracking.py`,
+> `HubRedis`). Si Redis tombe, la publication bascule en repli local. Avec `docker compose`, Redis est
+> déjà fourni et `REDIS_URL` est renseigné automatiquement.
+
+## Authentification OAuth (Google)
+
+En complément du login par mot de passe, les utilisateurs (admin et parents) peuvent se connecter avec
+leur compte Google. L'email Google doit correspondre à un compte existant (admin ou parent actif) ;
+sinon la connexion est refusée (403).
+
+1. Créez des identifiants OAuth 2.0 sur <https://console.cloud.google.com/apis/credentials>
+   (application web) et autorisez l'URI de redirection :
+   `http://127.0.0.1:8000/api/auth/oauth/google/callback` (ou votre URL publique).
+2. Renseignez dans `.env` : `OAUTH_GOOGLE_CLIENT_ID`, `OAUTH_GOOGLE_CLIENT_SECRET`,
+   `OAUTH_GOOGLE_REDIRECT_URI`, et éventuellement `OAUTH_ALLOWED_DOMAINS=ecole.fr` pour restreindre
+   les domaines autorisés.
+3. Flux :
+   - `GET /api/auth/oauth/google/autoriser` → retourne `{"url": ..., "state": ...}` (state signé anti-CSRF, valable 10 min) ;
+   - redirigez le navigateur vers cette `url` ;
+   - Google appelle `GET /api/auth/oauth/google/callback?code=...&state=...` → réponse `TokenReponse`
+     (même format que `/api/auth/*/connexion`, rôle `admin` ou `parent` selon l'email).
 
 ## Alertes courriel & SMS
 
@@ -164,9 +197,10 @@ pip install -r requirements.txt
 python -m pytest tests/ -q
 ```
 
-11 tests couvrent : authentification, contrôle d'accès par rôle, inscription → paiements → solde,
-affectation bus ↔ chauffeur, cycle complet d'un trajet (démarrer → position → embarqué/déposé → alertes
-email + SMS → terminer), alertes vues par le parent, tableau de bord et hub temps réel.
+17 tests couvrent : authentification (mot de passe + OAuth Google avec fournisseur simulé), contrôle
+d'accès par rôle, inscription → paiements → solde, affectation bus ↔ chauffeur, cycle complet d'un trajet
+(démarrer → position → embarqué/déposé → alertes email + SMS → terminer), alertes vues par le parent,
+tableau de bord, hub temps réel (mémoire + repli local du hub Redis).
 
 ## Structure du projet
 
@@ -180,14 +214,17 @@ school-transport-api/
 │   ├── schemas.py            # modèles de validation (Pydantic)
 │   ├── services/
 │   │   ├── notifications.py  # fournisseurs courriel (SMTP/journal) & SMS (log/Twilio/webhook), alertes tracées
-│   │   └── tracking.py       # hub temps réel (SSE)
-│   └── routers/              # auth, parents, eleves, chauffeurs, bus, lignes,
+│   │   ├── oauth.py          # flux OAuth Google (state signé, échange de code, mapping email → compte)
+│   │   └── tracking.py       # hub temps réel (SSE) : mémoire ou Redis pub/sub (multi-process)
+│   └── routers/              # auth, oauth, parents, eleves, chauffeurs, bus, lignes,
 │                             # inscriptions, paiements, trajets, alertes, admin, temps_reel
 ├── sql/schema.sql            # schéma SQLite (FK, contraintes, index)
 ├── tests/                    # tests pytest (TestClient)
 ├── run.py                    # python run.py
 ├── requirements.txt
-├── Dockerfile
+├── Dockerfile                # image durcie (non-root, healthcheck)
+├── docker-compose.yml        # api + redis, scalable (--scale api=N)
+├── .dockerignore
 └── .env.example
 ```
 

@@ -1,3 +1,4 @@
+import asyncio
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
@@ -5,12 +6,18 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from .config import settings
 from .database import initialiser_db
-from .routers import admin, alertes, auth, bus, chauffeurs, eleves, inscriptions, lignes, parents, paiements, temps_reel, trajets
+from .routers import admin, alertes, auth, bus, chauffeurs, eleves, inscriptions, lignes, oauth, parents, paiements, temps_reel, trajets
+from .services.tracking import hub
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     initialiser_db()
+    if hasattr(hub, "start"):  # hub Redis : abonnement pub/sub multi-process
+        try:
+            hub.start(asyncio.get_running_loop())
+        except Exception:
+            pass  # Redis indisponible : le hub bascule en repli local à la publication
     yield
 
 
@@ -33,7 +40,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-for module in (auth, parents, eleves, chauffeurs, bus, lignes, inscriptions, paiements, trajets, alertes, admin, temps_reel):
+for module in (auth, oauth, parents, eleves, chauffeurs, bus, lignes, inscriptions, paiements, trajets, alertes, admin, temps_reel):
     app.include_router(module.router)
 
 
