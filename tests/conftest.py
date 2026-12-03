@@ -10,6 +10,9 @@ os.environ["LOG_NOTIFICATIONS"] = os.path.join(TMP, "notifications.log")
 os.environ["ADMIN_EMAIL"] = "admin@ecole.fr"
 os.environ["ADMIN_PASSWORD"] = "adminpass123"
 os.environ["SMS_PROVIDER"] = "log"
+os.environ["OAUTH_GOOGLE_CLIENT_ID"] = "client-id-de-test"
+os.environ["OAUTH_GOOGLE_CLIENT_SECRET"] = "secret-de-test"
+os.environ["OAUTH_GOOGLE_REDIRECT_URI"] = "http://127.0.0.1:8000/api/auth/oauth/google/callback"
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 

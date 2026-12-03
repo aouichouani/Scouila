@@ -18,6 +18,7 @@ class TokenReponse(BaseModel):
     token_type: str = "bearer"
     role: str
     nom: str
+    email: Optional[str] = None
 
 
 class ParentCree(BaseModel):

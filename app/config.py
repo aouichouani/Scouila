@@ -36,5 +36,14 @@ class Settings:
 
     log_notifications_path: str = _get("LOG_NOTIFICATIONS", str(BASE_DIR / "logs" / "notifications.log"))
 
+    redis_url: str = _get("REDIS_URL", "")  # ex redis://redis:6379/0 (multi-process du temps reel)
+
+    oauth_google_client_id: str = _get("OAUTH_GOOGLE_CLIENT_ID", "")
+    oauth_google_client_secret: str = _get("OAUTH_GOOGLE_CLIENT_SECRET", "")
+    oauth_google_redirect_uri: str = _get(
+        "OAUTH_GOOGLE_REDIRECT_URI", "http://127.0.0.1:8000/api/auth/oauth/google/callback"
+    )
+    oauth_allowed_domains: str = _get("OAUTH_ALLOWED_DOMAINS", "")  # ex "ecole.fr,gmail.com"
+
 
 settings = Settings()
